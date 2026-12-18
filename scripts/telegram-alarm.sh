@@ -7,7 +7,8 @@
 #   telegram-alarm.sh stop           Stop 훅. 미전송이면 종료를 막고 전송을 요구
 #   telegram-alarm.sh notify         Notification 훅. 권한 대기 메시지를 바로 전송
 #   telegram-alarm.sh prefix         이 서버·디렉토리에서 붙을 프리픽스 출력
-#   telegram-alarm.sh off | on       이 세션의 알림 끄기 / 다시 켜기 (기본 켜짐)
+#   telegram-alarm.sh off | on       이 세션의 알림 끄기 / 켜기
+#   telegram-alarm.sh default [on|off]  새 세션의 기본값 보기 / 바꾸기 (설정 없으면 on)
 #
 # 필요: bash, curl. 환경변수 TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID.
 # 프리픽스 덮어쓰기: ~/.claude/server-id (server), ./.claude-project-id (project)
@@ -15,12 +16,21 @@ set -u
 SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 # 다중 사용자 호스트에서 /tmp/telegram-alarm 이 타 계정 소유면 쓰기 불가 → 사용자별 디렉토리
 MARK="${TMPDIR:-/tmp}/telegram-alarm-$(id -u)/${CLAUDE_CODE_SESSION_ID:-default}"
-OFF="$MARK.off"  # 있으면 이 세션은 알림 꺼짐
+DEFAULT_FILE="$HOME/.claude/telegram-alarm-default"  # 내용이 off면 기본 꺼짐
 CMD="${1:-}"
 case "$CMD" in
-  send|session-start|prompt|stop|notify|prefix|on|off) ;;
-  *) sed -n '2,13p' "$0" >&2; exit 1 ;;
+  send|session-start|prompt|stop|notify|prefix|on|off|default) ;;
+  *) sed -n '2,14p' "$0" >&2; exit 1 ;;
 esac
+
+default_value() { [ "$(tr -d '[:space:]' 2>/dev/null < "$DEFAULT_FILE")" = off ] && echo off || echo on; }
+
+# 세션 플래그(.on/.off)가 있으면 그것, 없으면 기본값
+enabled() {
+  [ -f "$MARK.on" ] && return 0
+  [ -f "$MARK.off" ] && return 1
+  [ "$(default_value)" = on ]
+}
 
 instructions() {
   cat <<CTX
@@ -35,20 +45,33 @@ instructions() {
 CTX
 }
 
-case "$CMD" in
-  off)
-    mkdir -p "$(dirname "$OFF")" && : > "$OFF"
-    echo "telegram-alarm: 이 세션의 알림을 껐다. 이 세션에서는 텔레그램 전송(telegram-alarm.sh send)을 하지 마라. 다시 켜려면 /telegram-alarm:on"
-    exit 0 ;;
-  on)
-    rm -f "$OFF"
-    echo "telegram-alarm: 이 세션의 알림을 다시 켰다. 아래 규칙을 따른다."
+session_status() {
+  if enabled; then
+    echo "telegram-alarm: 이 세션은 알림이 켜져 있다. 아래 규칙을 따른다."
     instructions
+  else
+    echo "telegram-alarm: 이 세션은 알림이 꺼져 있다. 이 세션에서는 텔레그램 전송(telegram-alarm.sh send)을 하지 마라. 켜려면 /telegram-alarm:on"
+  fi
+}
+
+case "$CMD" in
+  off|on)
+    mkdir -p "$(dirname "$MARK")" && rm -f "$MARK.on" "$MARK.off" && : > "$MARK.$CMD"
+    session_status
+    exit 0 ;;
+  default)
+    case "${2:-}" in
+      on|off) mkdir -p "$HOME/.claude" && echo "$2" > "$DEFAULT_FILE" ;;
+      "") ;;
+      *) echo "telegram-alarm: default 뒤에는 on 또는 off" >&2; exit 1 ;;
+    esac
+    echo "telegram-alarm: 새 세션 기본값은 $(default_value) (따로 켜고 끈 세션은 그대로)"
+    session_status
     exit 0 ;;
   session-start|stop|notify)
-    [ -f "$OFF" ] && exit 0 ;;  # 꺼진 세션: 지시문 주입·종료 차단·권한 알림 모두 생략
+    enabled || exit 0 ;;  # 꺼진 세션: 지시문 주입·종료 차단·권한 알림 모두 생략
   send)
-    [ -f "$OFF" ] && { echo "telegram-alarm: 이 세션은 알림이 꺼져 있어 전송하지 않았다"; exit 0; } ;;
+    enabled || { echo "telegram-alarm: 이 세션은 알림이 꺼져 있어 전송하지 않았다"; exit 0; } ;;
 esac
 
 prefix() {

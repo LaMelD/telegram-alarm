@@ -35,6 +35,17 @@ out=$(bash "$S" on); check "on removes flag" "$([ -f "$MARK.off" ] && echo prese
 check "on re-injects instruction" "$(grep -c "telegram-alarm.sh send" <<<"$out")" 1
 echo '{"stop_hook_active":false}' | bash "$S" stop 2>/dev/null; check "stop blocks again after on" "$?" 2
 
+check "default is on without config" "$(bash "$S" default | head -1 | grep -c "기본값은 on")" 1
+rm -f "$MARK.on"; bash "$S" default off >/dev/null
+check "default off writes file" "$(cat "$HOME/.claude/telegram-alarm-default")" off
+CLAUDE_CODE_SESSION_ID=fresh bash "$S" stop </dev/null; check "default off: new session stop passes" "$?" 0
+check "default off: session-start silent" "$(CLAUDE_CODE_SESSION_ID=fresh bash "$S" session-start </dev/null)" ""
+CLAUDE_CODE_SESSION_ID=fresh bash "$S" on >/dev/null
+CLAUDE_CODE_SESSION_ID=fresh bash "$S" stop </dev/null 2>/dev/null; check "default off: on overrides per session" "$?" 2
+bash "$S" default bogus 2>/dev/null; check "default rejects bad value" "$?" 1
+bash "$S" default on >/dev/null
+CLAUDE_CODE_SESSION_ID=fresh2 bash "$S" stop </dev/null 2>/dev/null; check "default back on: new session blocks" "$?" 2
+
 cd "$TMPDIR"; echo " my-proj " > .claude-project-id
 mkdir -p "$HOME/.claude"; echo "yss" > "$HOME/.claude/server-id"
 check "prefix uses override files" "$(bash "$S" prefix)" "[yss][my-proj]"
