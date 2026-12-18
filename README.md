@@ -56,26 +56,9 @@ bash scripts/telegram-alarm.sh prefix
 
 ### 1. 봇 만들기 (한 번만)
 
-1. 텔레그램에서 [@BotFather](https://t.me/BotFather)에게 `/newbot` → 토큰을 받는다.
-2. 만든 봇에게 아무 메시지나 보낸다.
-3. chat_id 확인:
-   ```sh
-   curl -s "https://api.telegram.org/bot<TOKEN>/getUpdates" | grep -o '"chat":{"id":[0-9-]*' | head -1
-   ```
+텔레그램에서 [@BotFather](https://t.me/BotFather)에게 `/newbot` → 토큰을 받는다.
 
-### 2. 서버마다 환경변수 설정
-
-셸 프로파일(`~/.zshrc`, `~/.bashrc`)에:
-
-```sh
-export TELEGRAM_BOT_TOKEN="123456:ABC..."
-export TELEGRAM_CHAT_ID="987654321"
-```
-
-또는 `~/.claude/settings.json`의 `env` 블록에 넣어도 된다.
-서버 별칭을 쓰려면 `echo ak47 > ~/.claude/server-id`.
-
-### 3. 플러그인 설치
+### 2. 플러그인 설치
 
 ```sh
 claude plugin marketplace add LaMelD/telegram-alarm
@@ -87,6 +70,30 @@ claude plugin install telegram-alarm@telegram-alarm
 ```sh
 claude --plugin-dir /path/to/telegram-alarm
 ```
+
+### 3. 토큰·chat_id 설정 (서버마다)
+
+플러그인 설치 후 Claude Code에서 `/telegram-alarm:setup`을 실행하면 현재 설정 상태와 실행할 명령이 나온다.
+그 명령을 **Claude 밖의 터미널**에서 실행한다:
+
+```sh
+bash <플러그인 경로>/scripts/telegram-alarm.sh setup
+```
+
+- 토큰은 화면에 보이지 않게 입력받고 `getMe`로 확인한다.
+- 봇에게 메시지를 보내라고 안내한 뒤 `getUpdates`로 chat_id를 자동 조회한다. 못 찾으면 직접 입력.
+- `~/.claude/telegram-alarm.env`(권한 600)에 저장하고 테스트 메시지를 보낸다.
+
+토큰을 채팅이나 슬래시 명령 인자로 입력하지 않는다. 대화 기록에 평문으로 남는다.
+
+환경변수로 설정해도 된다. 환경변수가 있으면 파일보다 우선한다. 셸 프로파일(`~/.zshrc`, `~/.bashrc`)이나 `~/.claude/settings.json`의 `env` 블록에:
+
+```sh
+export TELEGRAM_BOT_TOKEN="123456:ABC..."
+export TELEGRAM_CHAT_ID="987654321"
+```
+
+서버 별칭을 쓰려면 `echo ak47 > ~/.claude/server-id`.
 
 ### 4. 전송 확인
 
@@ -107,6 +114,7 @@ bash tests/test_hooks.sh
 .claude-plugin/marketplace.json  GitHub 마켓플레이스 정의
 hooks/hooks.json                 4개 훅 등록
 commands/off.md, on.md, default.md  세션별 끄기·켜기, 기본값 슬래시 명령
+commands/setup.md                설정 상태와 setup 방법 안내
 scripts/telegram-alarm.sh        전송 + 훅 처리 (bash, curl)
 tests/test_hooks.sh              훅 분기 테스트 (네트워크 불필요)
 ```

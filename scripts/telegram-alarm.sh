@@ -9,19 +9,32 @@
 #   telegram-alarm.sh prefix         이 서버·디렉토리에서 붙을 프리픽스 출력
 #   telegram-alarm.sh off | on       이 세션의 알림 끄기 / 켜기
 #   telegram-alarm.sh default [on|off]  새 세션의 기본값 보기 / 바꾸기 (설정 없으면 on)
+#   telegram-alarm.sh status         토큰·chat_id 설정 상태와 설정 방법 출력 (토큰은 끝 4자리만)
+#   telegram-alarm.sh setup          터미널에서 실행. 토큰 숨김 입력, chat_id 자동 조회, 저장, 테스트 전송
 #
-# 필요: bash, curl. 환경변수 TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID.
+# 필요: bash, curl. 환경변수 TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
+#   또는 setup이 만드는 ~/.claude/telegram-alarm.env (환경변수가 우선)
 # 프리픽스 덮어쓰기: ~/.claude/server-id (server), ./.claude-project-id (project)
 set -u
 SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 # 다중 사용자 호스트에서 /tmp/telegram-alarm 이 타 계정 소유면 쓰기 불가 → 사용자별 디렉토리
 MARK="${TMPDIR:-/tmp}/telegram-alarm-$(id -u)/${CLAUDE_CODE_SESSION_ID:-default}"
 DEFAULT_FILE="$HOME/.claude/telegram-alarm-default"  # 내용이 off면 기본 꺼짐
+CONF="$HOME/.claude/telegram-alarm.env"  # setup이 저장. 환경변수에 없는 값만 여기서 채운다
 CMD="${1:-}"
 case "$CMD" in
-  send|session-start|prompt|stop|notify|prefix|on|off|default) ;;
-  *) sed -n '2,14p' "$0" >&2; exit 1 ;;
+  send|session-start|prompt|stop|notify|prefix|on|off|default|status|setup) ;;
+  *) sed -n '2,17p' "$0" >&2; exit 1 ;;
 esac
+
+SRC=none
+[ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ] && SRC=환경변수
+if [ -f "$CONF" ]; then
+  while IFS='=' read -r k v; do
+    case "$k" in TELEGRAM_BOT_TOKEN|TELEGRAM_CHAT_ID) [ -z "${!k:-}" ] && export "$k=$v" ;; esac
+  done < "$CONF"
+  [ "$SRC" = none ] && [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ] && SRC="$CONF"
+fi
 
 default_value() { [ "$(tr -d '[:space:]' 2>/dev/null < "$DEFAULT_FILE")" = off ] && echo off || echo on; }
 
@@ -85,6 +98,9 @@ prefix() {
   echo "[$server][$project]"
 }
 
+# getUpdates 응답에서 마지막 chat id
+last_chat_id() { grep -Eo '"chat":\{"id":-?[0-9]+' | tail -1 | grep -Eo -- '-?[0-9]+$'; }
+
 send() {
   local body res
   body="$(prefix) $1"
@@ -100,8 +116,8 @@ send() {
 
 if [ -z "${TELEGRAM_BOT_TOKEN:-}" ] || [ -z "${TELEGRAM_CHAT_ID:-}" ]; then
   case "$CMD" in
-    send) echo "telegram-alarm: TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID 가 설정되지 않았다" >&2; exit 1 ;;
-    prefix) ;;
+    send) echo "telegram-alarm: 토큰·chat_id 가 설정되지 않았다. 터미널에서 bash $SELF setup" >&2; exit 1 ;;
+    prefix|status|setup) ;;
     *) exit 0 ;;  # 훅은 조용히 통과
   esac
 fi
@@ -120,6 +136,35 @@ case "$CMD" in
     ;;
   prefix)
     prefix
+    ;;
+  status)
+    if [ "$SRC" = none ]; then
+      echo "telegram-alarm: 토큰·chat_id 미설정 (알림이 가지 않는다)"
+    else
+      echo "telegram-alarm: 설정됨 (출처: $SRC) 토큰 ...${TELEGRAM_BOT_TOKEN: -4}, chat_id $TELEGRAM_CHAT_ID"
+    fi
+    echo "설정·변경: Claude 밖의 터미널에서 bash $SELF setup 실행 (토큰은 화면에 안 보이게 입력, chat_id는 자동 조회)"
+    echo "토큰을 채팅이나 슬래시 명령 인자로 입력하지 마라. 대화 기록에 평문으로 남는다."
+    [ "$SRC" = 환경변수 ] && echo "참고: 환경변수가 설정되어 있어 setup으로 저장한 값보다 환경변수가 우선한다."
+    ;;
+  setup)
+    [ -t 0 ] || { echo "telegram-alarm: setup은 터미널에서 직접 실행해야 한다" >&2; exit 1; }
+    printf '봇 토큰 (@BotFather 에서 /newbot 으로 발급, 입력은 화면에 안 보임): '
+    read -rs token; echo
+    [ -n "$token" ] || { echo "토큰이 비었다" >&2; exit 1; }
+    me=$(curl -sS --max-time 15 "https://api.telegram.org/bot$token/getMe")
+    case "$me" in *'"ok":true'*) ;; *) echo "토큰 확인 실패: $me" >&2; exit 1 ;; esac
+    bot=$(sed -n 's/.*"username":"\([^"]*\)".*/\1/p' <<<"$me")
+    printf '텔레그램에서 @%s 에게 아무 메시지나 보낸 뒤 Enter: ' "$bot"; read -r _
+    chat=$(curl -sS --max-time 15 "https://api.telegram.org/bot$token/getUpdates" | last_chat_id)
+    if [ -z "$chat" ]; then printf 'chat_id를 찾지 못했다. 직접 입력: '; read -r chat; fi
+    [ -n "$chat" ] || { echo "chat_id가 비었다" >&2; exit 1; }
+    (umask 077; mkdir -p "$HOME/.claude" && printf 'TELEGRAM_BOT_TOKEN=%s\nTELEGRAM_CHAT_ID=%s\n' "$token" "$chat" > "$CONF") && chmod 600 "$CONF"
+    echo "저장: $CONF (chat_id $chat)"
+    TELEGRAM_BOT_TOKEN=$token TELEGRAM_CHAT_ID=$chat
+    send "telegram-alarm 설정 완료" && echo "테스트 메시지 전송 완료. 새 Claude Code 세션부터 알림이 간다."
+    [ "$SRC" = 환경변수 ] && echo "주의: 환경변수 TELEGRAM_BOT_TOKEN/CHAT_ID 가 있어 그쪽이 우선한다. 저장한 값을 쓰려면 환경변수를 지워라."
+    exit 0
     ;;
   prompt)
     rm -f "$MARK"

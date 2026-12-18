@@ -46,6 +46,20 @@ bash "$S" default bogus 2>/dev/null; check "default rejects bad value" "$?" 1
 bash "$S" default on >/dev/null
 CLAUDE_CODE_SESSION_ID=fresh2 bash "$S" stop </dev/null 2>/dev/null; check "default back on: new session blocks" "$?" 2
 
+check "status unset" "$(env -u TELEGRAM_BOT_TOKEN -u TELEGRAM_CHAT_ID bash "$S" status | grep -c "미설정")" 1
+check "status guides setup" "$(bash "$S" status | grep -c "telegram-alarm.sh setup")" 1
+printf 'TELEGRAM_BOT_TOKEN=abc:secret1234\nTELEGRAM_CHAT_ID=42\n' > "$HOME/.claude/telegram-alarm.env"
+st=$(env -u TELEGRAM_BOT_TOKEN -u TELEGRAM_CHAT_ID bash "$S" status)
+check "status from file masks token" "$(grep -c "telegram-alarm.env) 토큰 ...1234, chat_id 42" <<<"$st")" 1
+check "status never prints full token" "$(grep -c "secret" <<<"$st")" 0
+echo '{"stop_hook_active":false}' | env -u TELEGRAM_BOT_TOKEN -u TELEGRAM_CHAT_ID bash "$S" stop 2>/dev/null
+check "hooks use config file" "$?" 2
+check "env wins over file" "$(bash "$S" status | grep -c "환경변수) .*chat_id 1$")" 1
+rm "$HOME/.claude/telegram-alarm.env"
+bash "$S" setup </dev/null 2>/dev/null; check "setup refuses without tty" "$?" 1
+eval "$(sed -n '/^last_chat_id()/p' "$S")"
+check "last_chat_id picks last chat" "$(echo '{"result":[{"message":{"chat":{"id":11,"x":1}}},{"message":{"chat":{"id":-100777,"y":2}}}]}' | last_chat_id)" -100777
+
 cd "$TMPDIR"; echo " my-proj " > .claude-project-id
 mkdir -p "$HOME/.claude"; echo "yss" > "$HOME/.claude/server-id"
 check "prefix uses override files" "$(bash "$S" prefix)" "[yss][my-proj]"
