@@ -57,8 +57,13 @@ check "hooks use config file" "$?" 2
 check "env wins over file" "$(bash "$S" status | grep -c "환경변수) .*chat_id 1$")" 1
 rm "$HOME/.claude/telegram-alarm.env"
 bash "$S" setup </dev/null 2>/dev/null; check "setup refuses without tty" "$?" 1
-eval "$(sed -n '/^last_chat_id()/p' "$S")"
-check "last_chat_id picks last chat" "$(echo '{"result":[{"message":{"chat":{"id":11,"x":1}}},{"message":{"chat":{"id":-100777,"y":2}}}]}' | last_chat_id)" -100777
+eval "$(sed -n '/^last_chat()/p;/^field()/p' "$S")"
+obj=$(echo '{"result":[{"message":{"chat":{"id":11,"first_name":"Kim"}}},{"message":{"chat":{"id":-100777,"title":"Team","type":"group"},"text":"hi"}}]}' | last_chat)
+check "last_chat picks last chat id" "$(field id <<<"$obj")" -100777
+check "last_chat title" "$(field title <<<"$obj")" Team
+check "field missing is empty" "$(field username <<<"$obj")" ""
+check "field reads first_name" "$(echo '{"id":5,"first_name":"Lee","username":"lee_k"}' | field first_name)" Lee
+check "token not in curl argv" "$(grep -c 'api.telegram.org/bot\$' "$S")" 0
 
 cd "$TMPDIR"; echo " my-proj " > .claude-project-id
 mkdir -p "$HOME/.claude"; echo "yss" > "$HOME/.claude/server-id"

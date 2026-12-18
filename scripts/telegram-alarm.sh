@@ -98,15 +98,23 @@ prefix() {
   echo "[$server][$project]"
 }
 
-# getUpdates 응답에서 마지막 chat id
-last_chat_id() { grep -Eo '"chat":\{"id":-?[0-9]+' | tail -1 | grep -Eo -- '-?[0-9]+$'; }
+# getUpdates 응답에서 마지막 chat 객체 한 줄
+last_chat() { grep -Eo '"chat":\{[^}]*\}' | tail -1; }
+# chat 객체에서 필드 하나 (문자열·숫자 모두)
+field() { sed -n "s/.*\"$1\":\"*\([^\",}]*\).*/\1/p"; }
+
+# 텔레그램 API 호출. 토큰이 ps에 보이지 않게 URL은 argv 대신 stdin 설정(-K -)으로 넘긴다
+tg() {
+  local method=$1; shift
+  printf 'url = "https://api.telegram.org/bot%s/%s"\n' "$TELEGRAM_BOT_TOKEN" "$method" \
+    | curl -sS --max-time 15 -K - "$@"
+}
 
 send() {
   local body res
   body="$(prefix) $1"
   body="${body:0:4096}"  # 텔레그램 메시지 길이 상한
-  res=$(curl -sS --max-time 15 --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" \
-        --data-urlencode "text=$body" "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage") \
+  res=$(tg sendMessage --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" --data-urlencode "text=$body") \
     || { echo "telegram-alarm: 전송 실패 (curl)" >&2; return 1; }
   case "$res" in
     *'"ok":true'*) return 0 ;;
@@ -152,16 +160,24 @@ case "$CMD" in
     printf '봇 토큰 (@BotFather 에서 /newbot 으로 발급, 입력은 화면에 안 보임): '
     read -rs token; echo
     [ -n "$token" ] || { echo "토큰이 비었다" >&2; exit 1; }
-    me=$(curl -sS --max-time 15 "https://api.telegram.org/bot$token/getMe")
+    TELEGRAM_BOT_TOKEN=$token
+    me=$(tg getMe)
     case "$me" in *'"ok":true'*) ;; *) echo "토큰 확인 실패: $me" >&2; exit 1 ;; esac
-    bot=$(sed -n 's/.*"username":"\([^"]*\)".*/\1/p' <<<"$me")
+    bot=$(field username <<<"$me")
     printf '텔레그램에서 @%s 에게 아무 메시지나 보낸 뒤 Enter: ' "$bot"; read -r _
-    chat=$(curl -sS --max-time 15 "https://api.telegram.org/bot$token/getUpdates" | last_chat_id)
-    if [ -z "$chat" ]; then printf 'chat_id를 찾지 못했다. 직접 입력: '; read -r chat; fi
+    # 마지막으로 메시지를 보낸 채팅이 남의 것일 수 있으니 이름을 보여주고 확인받는다
+    obj=$(tg getUpdates | last_chat); chat=
+    if [ -n "$obj" ]; then
+      name="$(field first_name <<<"$obj") $(field last_name <<<"$obj")$(field title <<<"$obj")"
+      user=$(field username <<<"$obj")
+      printf '찾은 채팅: %s%s (chat_id %s). 맞으면 y: ' "$name" "${user:+ @$user}" "$(field id <<<"$obj")"
+      read -r yn; [ "$yn" = y ] || [ "$yn" = Y ] && chat=$(field id <<<"$obj")
+    fi
+    if [ -z "$chat" ]; then printf 'chat_id 직접 입력: '; read -r chat; fi
     [ -n "$chat" ] || { echo "chat_id가 비었다" >&2; exit 1; }
     (umask 077; mkdir -p "$HOME/.claude" && printf 'TELEGRAM_BOT_TOKEN=%s\nTELEGRAM_CHAT_ID=%s\n' "$token" "$chat" > "$CONF") && chmod 600 "$CONF"
     echo "저장: $CONF (chat_id $chat)"
-    TELEGRAM_BOT_TOKEN=$token TELEGRAM_CHAT_ID=$chat
+    TELEGRAM_CHAT_ID=$chat
     send "telegram-alarm 설정 완료" && echo "테스트 메시지 전송 완료. 새 Claude Code 세션부터 알림이 간다."
     [ "$SRC" = 환경변수 ] && echo "주의: 환경변수 TELEGRAM_BOT_TOKEN/CHAT_ID 가 있어 그쪽이 우선한다. 저장한 값을 쓰려면 환경변수를 지워라."
     exit 0

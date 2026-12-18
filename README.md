@@ -23,17 +23,20 @@ Claude Code 작업이 끝나면 Claude가 직접 쓴 결과 요약을 텔레그�
 
 요약 본문은 Claude가 작성한다. 훅은 transcript를 자르지 않는다.
 메시지에는 "완료함" 같은 메타 서술이 아니라 답변·결과의 핵심 내용이 들어간다.
-`TELEGRAM_BOT_TOKEN`이 없으면 모든 훅이 조용히 통과한다.
+토큰·chat_id가 설정되지 않았으면 모든 훅이 조용히 통과한다.
 
-## 세션별 켜기·끄기와 기본값
+## 슬래시 명령
 
 | 명령 | 하는 일 |
 |---|---|
+| `/telegram-alarm:setup` | 토큰·chat_id 설정 상태(토큰은 끝 4자리만)와 터미널에서 실행할 setup 명령 안내. 아래 설치 3단계 참고 |
 | `/telegram-alarm:off` | 이 세션의 완료 요약·권한 대기 알림을 모두 끈다 |
 | `/telegram-alarm:on` | 이 세션의 알림을 켠다 |
-| `/telegram-alarm:default` | 현재 기본값을 보여준다 |
+| `/telegram-alarm:default` | 새 세션 기본값(on/off)을 보여준다 |
 | `/telegram-alarm:default off` | 기본값을 꺼짐으로 바꾼다. 필요한 세션에서만 `on` |
 | `/telegram-alarm:default on` | 기본값을 켜짐으로 되돌린다 |
+
+켜기·끄기와 기본값:
 
 - 기본값은 서버 사용자별로 `~/.claude/telegram-alarm-default`에 저장되고, 설정이 없으면 켜짐이다.
 - 세션에서 `on`/`off`로 직접 정한 상태가 기본값보다 우선한다. 세션 ID별 플래그라 다른 세션에는 영향이 없고 `--resume`으로 이어가도 유지된다.
