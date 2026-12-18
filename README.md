@@ -25,6 +25,17 @@ Claude Code 작업이 끝나면 Claude가 직접 쓴 결과 요약을 텔레그�
 메시지에는 "완료함" 같은 메타 서술이 아니라 답변·결과의 핵심 내용이 들어간다.
 `TELEGRAM_BOT_TOKEN`이 없으면 모든 훅이 조용히 통과한다.
 
+## 세션별 끄기
+
+알림은 기본으로 켜져 있다. 시끄러운 세션에서만 끈다.
+
+| 명령 | 하는 일 |
+|---|---|
+| `/telegram-alarm:off` | 이 세션의 완료 요약·권한 대기 알림을 모두 끈다 |
+| `/telegram-alarm:on` | 다시 켠다 |
+
+세션 ID별 플래그 파일이라 다른 세션에는 영향이 없고, `--resume`으로 이어가도 유지된다.
+
 ## 프리픽스 규칙
 
 | 항목 | 우선순위 |
@@ -92,6 +103,7 @@ bash tests/test_hooks.sh
 .claude-plugin/plugin.json       플러그인 매니페스트
 .claude-plugin/marketplace.json  GitHub 마켓플레이스 정의
 hooks/hooks.json                 4개 훅 등록
+commands/off.md, on.md           세션별 알림 끄기·켜기 슬래시 명령
 scripts/telegram-alarm.sh        전송 + 훅 처리 (bash, curl)
 tests/test_hooks.sh              훅 분기 테스트 (네트워크 불필요)
 ```

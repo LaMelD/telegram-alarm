@@ -25,6 +25,16 @@ out=$(echo '{}' | bash "$S" session-start)
 check "session-start instruction has send command" "$(grep -c "telegram-alarm.sh send" <<<"$out")" 1
 check "session-start instruction forbids meta summary" "$(grep -c "메타 서술 금지" <<<"$out")" 1
 
+bash "$S" off >/dev/null; check "off creates flag" "$([ -f "$MARK.off" ] && echo yes)" yes
+echo '{"stop_hook_active":false}' | bash "$S" stop; check "stop passes when off" "$?" 0
+check "session-start silent when off" "$(echo '{}' | bash "$S" session-start)" ""
+check "notify silent when off" "$(echo '{"message":"x"}' | bash "$S" notify; echo $?)" 0
+check "send skipped when off" "$(bash "$S" send x | grep -c "꺼져")" 1
+CLAUDE_CODE_SESSION_ID=other bash "$S" stop </dev/null 2>/dev/null; check "off is per-session" "$?" 2
+out=$(bash "$S" on); check "on removes flag" "$([ -f "$MARK.off" ] && echo present || echo gone)" gone
+check "on re-injects instruction" "$(grep -c "telegram-alarm.sh send" <<<"$out")" 1
+echo '{"stop_hook_active":false}' | bash "$S" stop 2>/dev/null; check "stop blocks again after on" "$?" 2
+
 cd "$TMPDIR"; echo " my-proj " > .claude-project-id
 mkdir -p "$HOME/.claude"; echo "yss" > "$HOME/.claude/server-id"
 check "prefix uses override files" "$(bash "$S" prefix)" "[yss][my-proj]"

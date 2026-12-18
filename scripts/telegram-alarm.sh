@@ -7,6 +7,7 @@
 #   telegram-alarm.sh stop           Stop 훅. 미전송이면 종료를 막고 전송을 요구
 #   telegram-alarm.sh notify         Notification 훅. 권한 대기 메시지를 바로 전송
 #   telegram-alarm.sh prefix         이 서버·디렉토리에서 붙을 프리픽스 출력
+#   telegram-alarm.sh off | on       이 세션의 알림 끄기 / 다시 켜기 (기본 켜짐)
 #
 # 필요: bash, curl. 환경변수 TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID.
 # 프리픽스 덮어쓰기: ~/.claude/server-id (server), ./.claude-project-id (project)
@@ -14,10 +15,40 @@ set -u
 SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 # 다중 사용자 호스트에서 /tmp/telegram-alarm 이 타 계정 소유면 쓰기 불가 → 사용자별 디렉토리
 MARK="${TMPDIR:-/tmp}/telegram-alarm-$(id -u)/${CLAUDE_CODE_SESSION_ID:-default}"
+OFF="$MARK.off"  # 있으면 이 세션은 알림 꺼짐
 CMD="${1:-}"
 case "$CMD" in
-  send|session-start|prompt|stop|notify|prefix) ;;
-  *) sed -n '2,12p' "$0" >&2; exit 1 ;;
+  send|session-start|prompt|stop|notify|prefix|on|off) ;;
+  *) sed -n '2,13p' "$0" >&2; exit 1 ;;
+esac
+
+instructions() {
+  cat <<CTX
+# telegram-alarm (필수)
+- 사용자의 요청에 대한 작업이 완료되면, 최종 응답을 하기 전에 반드시 아래 명령으로 결과를 텔레그램에 전송한다. 선택이 아니라 필수다.
+- 전송 없이 작업 완료를 보고하지 마라. 전송하지 않으면 Stop 훅이 종료를 막는다.
+- 명령: bash $SELF send "<내용>"
+- 내용은 사용자가 터미널을 보지 않아도 결과를 알 수 있게 쓴다. "답변함", "완료함" 같은 메타 서술 금지. 답변·결과의 핵심 내용 자체를 담는다.
+- 질문에 답한 경우: 답의 핵심을 3~5줄로 요약한다.
+- 작업한 경우: 무엇을 바꿨고 결과가 무엇인지, 실패·미완료·사용자 확인이 필요한 사항을 쓴다.
+- 한국어로 쓴다. [server][project] 프리픽스는 스크립트가 붙이므로 쓰지 않는다.
+CTX
+}
+
+case "$CMD" in
+  off)
+    mkdir -p "$(dirname "$OFF")" && : > "$OFF"
+    echo "telegram-alarm: 이 세션의 알림을 껐다. 이 세션에서는 텔레그램 전송(telegram-alarm.sh send)을 하지 마라. 다시 켜려면 /telegram-alarm:on"
+    exit 0 ;;
+  on)
+    rm -f "$OFF"
+    echo "telegram-alarm: 이 세션의 알림을 다시 켰다. 아래 규칙을 따른다."
+    instructions
+    exit 0 ;;
+  session-start|stop|notify)
+    [ -f "$OFF" ] && exit 0 ;;  # 꺼진 세션: 지시문 주입·종료 차단·권한 알림 모두 생략
+  send)
+    [ -f "$OFF" ] && { echo "telegram-alarm: 이 세션은 알림이 꺼져 있어 전송하지 않았다"; exit 0; } ;;
 esac
 
 prefix() {
@@ -62,16 +93,7 @@ case "$CMD" in
     echo "telegram-alarm: 전송 완료"
     ;;
   session-start)
-    cat <<CTX
-# telegram-alarm (필수)
-- 사용자의 요청에 대한 작업이 완료되면, 최종 응답을 하기 전에 반드시 아래 명령으로 결과를 텔레그램에 전송한다. 선택이 아니라 필수다.
-- 전송 없이 작업 완료를 보고하지 마라. 전송하지 않으면 Stop 훅이 종료를 막는다.
-- 명령: bash $SELF send "<내용>"
-- 내용은 사용자가 터미널을 보지 않아도 결과를 알 수 있게 쓴다. "답변함", "완료함" 같은 메타 서술 금지. 답변·결과의 핵심 내용 자체를 담는다.
-- 질문에 답한 경우: 답의 핵심을 3~5줄로 요약한다.
-- 작업한 경우: 무엇을 바꿨고 결과가 무엇인지, 실패·미완료·사용자 확인이 필요한 사항을 쓴다.
-- 한국어로 쓴다. [server][project] 프리픽스는 스크립트가 붙이므로 쓰지 않는다.
-CTX
+    instructions
     ;;
   prefix)
     prefix
